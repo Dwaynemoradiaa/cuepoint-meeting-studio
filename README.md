@@ -2,7 +2,7 @@
 
 Cuepoint is a meeting studio for making video calls, asking questions about the discussion, and finding the moment behind a decision. A cue point marks a place in a recording. Here it links a spoken claim or commitment to its timestamp and supporting document.
 
-## First five minutes on Windows
+## First five minutes on Window
 
 1. Extract the release ZIP into a folder. Install Python 3.11 or 3.12 if Windows cannot find Python.
 2. Double-click **Start Cuepoint.cmd** in the extracted folder. The first run installs dependencies and opens a browser. Keep the terminal open.

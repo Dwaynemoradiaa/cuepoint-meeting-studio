@@ -1,0 +1,379 @@
+{
+  "rooms": [
+    {
+      "id": "launch-review",
+      "title": "Q3 launch review",
+      "date": "2026-10-05T14:00:00Z",
+      "summary": "Q3 booked sales grew 18% over Q2. The team approved a Tuesday pilot for 12 teams and held the public rollout for Support's rollback sign-off.",
+      "demoLabel": "Scripted demo · synthetic voices",
+      "audio": "launch-review.mp3",
+      "duration": 70.416,
+      "speakers": [
+        {
+          "id": "maya",
+          "name": "Maya Chen",
+          "role": "Product lead",
+          "color": "#A177B4"
+        },
+        {
+          "id": "noah",
+          "name": "Noah Ellis",
+          "role": "Revenue operations",
+          "color": "#459787"
+        },
+        {
+          "id": "theo",
+          "name": "Theo Park",
+          "role": "Engineering lead",
+          "color": "#BE805D"
+        }
+      ],
+      "transcript": [
+        {
+          "id": "launch-01",
+          "speaker": "maya",
+          "start": 0.0,
+          "end": 7.35,
+          "text": "Before we send the launch note, let's settle two things. What can we say about Q3 sales, and are we ready to invite the pilot teams?"
+        },
+        {
+          "id": "launch-02",
+          "speaker": "noah",
+          "start": 7.68,
+          "end": 16.33,
+          "text": "The launch deck says sales grew 20% over Q2. That figure came from the pipeline forecast, before the quarter closed."
+        },
+        {
+          "id": "launch-03",
+          "speaker": "maya",
+          "start": 16.61,
+          "end": 22.83,
+          "text": "Can we check the booked number? The customer note goes out tomorrow, and I'd like us to be precise."
+        },
+        {
+          "id": "launch-04",
+          "speaker": "noah",
+          "start": 23.17,
+          "end": 34.37,
+          "text": "The sales ledger closed at $1.18 million in Q3, against $1 million in Q2. That's 18% growth, quarter over quarter."
+        },
+        {
+          "id": "launch-05",
+          "speaker": "theo",
+          "start": 34.79,
+          "end": 41.48,
+          "text": "Twelve teams finished onboarding. The pilot is ready, but our support team still needs to test the rollback handoff."
+        },
+        {
+          "id": "launch-06",
+          "speaker": "maya",
+          "start": 41.8,
+          "end": 48.85,
+          "text": "Let's invite the twelve pilot teams on Tuesday. The public rollout stays on hold until Support signs off on that handoff."
+        },
+        {
+          "id": "launch-07",
+          "speaker": "theo",
+          "start": 49.19,
+          "end": 54.98,
+          "text": "I'll run the rollback drill with Support on Tuesday morning and record their sign-off in the launch checklist."
+        },
+        {
+          "id": "launch-08",
+          "speaker": "noah",
+          "start": 55.34,
+          "end": 63.28,
+          "text": "I'll replace the forecast in the launch deck with the 18% booked growth figure and link the sales ledger by end of day."
+        },
+        {
+          "id": "launch-09",
+          "speaker": "maya",
+          "start": 63.61,
+          "end": 70.36,
+          "text": "I'll send the pilot invitations on Tuesday and leave the public announcement in draft. We'll review the support sign-off on Wednesday."
+        }
+      ],
+      "tasks": [
+        {
+          "id": "launch-task-ledger",
+          "text": "Update the deck to 18% booked growth and link the ledger by end of day Monday.",
+          "owner": "noah",
+          "done": false,
+          "source": "launch-08"
+        },
+        {
+          "id": "launch-task-drill",
+          "text": "Run Tuesday morning's rollback drill with Support and record the sign-off.",
+          "owner": "theo",
+          "done": false,
+          "source": "launch-07"
+        },
+        {
+          "id": "launch-task-invites",
+          "text": "Send the 12 pilot invitations on Tuesday and keep the public announcement in draft.",
+          "owner": "maya",
+          "done": false,
+          "source": "launch-09"
+        }
+      ],
+      "docs": [
+        {
+          "id": "q3-sales-ledger",
+          "title": "Q3 booked sales ledger",
+          "text": "Quarter-close extract · October 2, 2026\n\nQ2 booked sales: $1,000,000.\nQ3 booked sales: $1,180,000.\nQuarter-over-quarter booked sales growth: 18%.\n\nCalculation: ($1,180,000 − $1,000,000) ÷ $1,000,000 = 18%. The 20% pipeline forecast is excluded from the booked sales total.\n\nSource: Revenue Operations, fictional quarter-close ledger."
+        },
+        {
+          "id": "launch-readiness",
+          "title": "Launch readiness checklist",
+          "text": "Working copy · October 5, 2026\n\nPilot onboarding: 12 of 12 teams complete.\nPilot invitations: approved for Tuesday, October 6.\nRollback handoff: Support drill scheduled for Tuesday morning.\nPublic rollout: on hold pending a recorded sign-off from Support.\nNext review: Wednesday, October 7.\n\nSource: Product and Engineering, fictional launch checklist."
+        },
+        {
+          "id": "launch-deck",
+          "title": "Launch deck forecast",
+          "text": "September 24 working draft\n\nThe planning slide forecast 20% growth in Q3 sales over Q2. This was a pipeline estimate made before the quarter closed. For customer-facing booked sales, use the finalized Q3 booked sales ledger.\n\nSource: Revenue Operations, fictional planning deck."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Use 18% quarter-over-quarter growth in booked sales for the launch deck.",
+          "source": "launch-08"
+        },
+        {
+          "text": "Invite the 12 pilot teams on Tuesday and hold the public rollout for Support's rollback sign-off.",
+          "source": "launch-06"
+        }
+      ],
+      "checks": [
+        {
+          "id": "growth-forecast",
+          "claim": "Sales grew 20% over Q2.",
+          "source": "launch-02",
+          "doc": "q3-sales-ledger",
+          "quote": "Quarter-over-quarter booked sales growth: 18%.",
+          "verdict": "corrected",
+          "detail": "20% was the forecast. Booked sales grew from $1,000,000 to $1,180,000, or 18%."
+        },
+        {
+          "id": "growth-actual",
+          "claim": "Q3 booked sales grew 18% over Q2.",
+          "source": "launch-04",
+          "doc": "q3-sales-ledger",
+          "quote": "Quarter-over-quarter booked sales growth: 18%.",
+          "verdict": "supported",
+          "detail": "The final ledger records $1,180,000 in Q3 and $1,000,000 in Q2."
+        },
+        {
+          "id": "pilot-count",
+          "claim": "Twelve teams finished onboarding.",
+          "source": "launch-05",
+          "doc": "launch-readiness",
+          "quote": "Pilot onboarding: 12 of 12 teams complete.",
+          "verdict": "supported",
+          "detail": "The launch checklist confirms that all 12 pilot teams have completed onboarding."
+        }
+      ]
+    },
+    {
+      "id": "quarter-close",
+      "title": "Quarter-close prep",
+      "date": "2026-10-01T14:00:00Z",
+      "summary": "The team marked the 20% growth slide as a forecast while Revenue Operations reconciled booked sales. Customer copy was held for the signed ledger.",
+      "demoLabel": "Scripted example · transcript only",
+      "duration": 44,
+      "speakers": [
+        {
+          "id": "maya",
+          "name": "Maya Chen",
+          "role": "Product lead",
+          "color": "#A177B4"
+        },
+        {
+          "id": "noah",
+          "name": "Noah Ellis",
+          "role": "Revenue operations",
+          "color": "#459787"
+        },
+        {
+          "id": "theo",
+          "name": "Theo Park",
+          "role": "Engineering lead",
+          "color": "#BE805D"
+        }
+      ],
+      "transcript": [
+        {
+          "id": "close-01",
+          "speaker": "maya",
+          "start": 0,
+          "end": 7,
+          "text": "Can we put the sales growth slide into the launch note yet? I see 20% in the planning deck."
+        },
+        {
+          "id": "close-02",
+          "speaker": "noah",
+          "start": 8,
+          "end": 17,
+          "text": "That's still a forecast. Finance is matching the last bookings. I'll reconcile the workbook and share the signed ledger on Friday."
+        },
+        {
+          "id": "close-03",
+          "speaker": "theo",
+          "start": 18,
+          "end": 25,
+          "text": "I'll label the shared deck as a forecast this afternoon so nobody copies the number by mistake."
+        },
+        {
+          "id": "close-04",
+          "speaker": "maya",
+          "start": 26,
+          "end": 35,
+          "text": "Agreed. We'll hold the customer copy for the signed ledger. I'll flag the sales paragraph for Monday's launch review."
+        },
+        {
+          "id": "close-05",
+          "speaker": "noah",
+          "start": 36,
+          "end": 44,
+          "text": "Use the same booked-sales definition for both quarters. Pipeline movement belongs in the planning notes."
+        }
+      ],
+      "tasks": [
+        {
+          "id": "close-task-ledger",
+          "text": "Reconcile booked sales and share the signed ledger on Friday.",
+          "owner": "noah",
+          "done": true,
+          "source": "close-02"
+        },
+        {
+          "id": "close-task-label",
+          "text": "Label the planning deck as a forecast.",
+          "owner": "theo",
+          "done": true,
+          "source": "close-03"
+        },
+        {
+          "id": "close-task-agenda",
+          "text": "Flag the sales paragraph for Monday's launch review.",
+          "owner": "maya",
+          "done": true,
+          "source": "close-04"
+        }
+      ],
+      "docs": [
+        {
+          "id": "close-handoff",
+          "title": "Quarter-close handoff",
+          "text": "October 1 working note\n\nThe forecast slide shows 20% growth. Finance is reconciling booked sales for Q3 against Q2 using the same close definition. The signed quarter-close ledger is due Friday, October 2.\n\nSource: Revenue Operations, fictional close handoff."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Hold the customer-facing sales copy until the signed ledger is available.",
+          "source": "close-04"
+        }
+      ]
+    },
+    {
+      "id": "pilot-check-in",
+      "title": "Pilot onboarding check-in",
+      "date": "2026-09-28T14:00:00Z",
+      "summary": "Ten of 12 teams had completed onboarding. The last two were booked for setup, and Support requested a rollback drill before any public rollout.",
+      "demoLabel": "Scripted example · transcript only",
+      "duration": 46,
+      "speakers": [
+        {
+          "id": "maya",
+          "name": "Maya Chen",
+          "role": "Product lead",
+          "color": "#A177B4"
+        },
+        {
+          "id": "noah",
+          "name": "Noah Ellis",
+          "role": "Revenue operations",
+          "color": "#459787"
+        },
+        {
+          "id": "theo",
+          "name": "Theo Park",
+          "role": "Engineering lead",
+          "color": "#BE805D"
+        }
+      ],
+      "transcript": [
+        {
+          "id": "pilot-01",
+          "speaker": "maya",
+          "start": 0,
+          "end": 8,
+          "text": "Ten of our twelve pilot teams have finished setup. The other two asked for a guided session this week."
+        },
+        {
+          "id": "pilot-02",
+          "speaker": "theo",
+          "start": 9,
+          "end": 17,
+          "text": "I'll run those two setup sessions. Support also wants to walk through the rollback handoff before we open the release to everyone."
+        },
+        {
+          "id": "pilot-03",
+          "speaker": "noah",
+          "start": 18,
+          "end": 26,
+          "text": "I'll share the pilot roster with Support today. It lists the two teams that still need setup."
+        },
+        {
+          "id": "pilot-04",
+          "speaker": "maya",
+          "start": 27,
+          "end": 37,
+          "text": "Let's cap this pilot at twelve teams. We'll revisit a public rollout after Support has seen the rollback path."
+        },
+        {
+          "id": "pilot-05",
+          "speaker": "theo",
+          "start": 38,
+          "end": 46,
+          "text": "I'll keep the Support drill on the readiness checklist until we've recorded a sign-off."
+        }
+      ],
+      "tasks": [
+        {
+          "id": "pilot-task-onboarding",
+          "text": "Run setup sessions for the two remaining pilot teams.",
+          "owner": "theo",
+          "done": true,
+          "source": "pilot-02"
+        },
+        {
+          "id": "pilot-task-roster",
+          "text": "Share the pilot roster with Support.",
+          "owner": "noah",
+          "done": true,
+          "source": "pilot-03"
+        },
+        {
+          "id": "pilot-task-signoff",
+          "text": "Record Support's rollback sign-off on the readiness checklist.",
+          "owner": "theo",
+          "done": false,
+          "source": "pilot-05"
+        }
+      ],
+      "docs": [
+        {
+          "id": "pilot-roster",
+          "title": "Pilot onboarding roster",
+          "text": "September 28 checkpoint\n\nPilot size: 12 teams. Completed setup: 10 teams. Guided setup booked: 2 teams. Support requested a rollback handoff before the public rollout.\n\nSource: Product, fictional pilot roster."
+        }
+      ],
+      "decisions": [
+        {
+          "text": "Limit the pilot to 12 teams and revisit public rollout after the rollback review.",
+          "source": "pilot-04"
+        }
+      ]
+    }
+  ]
+}

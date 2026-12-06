@@ -1,0 +1,5 @@
+import {sqliteTable,text,integer,real,index,uniqueIndex} from "drizzle-orm/sqlite-core";
+export const rooms=sqliteTable("rooms",{id:text().primaryKey(),title:text().notNull(),created:real().notNull(),ended:real(),locked:integer().notNull().default(0),invite_hash:text().notNull()});
+export const members=sqliteTable("members",{id:text().primaryKey(),room:text().notNull().references(()=>rooms.id),name:text().notNull(),token_hash:text().notNull().unique(),host:integer().notNull().default(0),seen:real().notNull(),joined:real().notNull(),departed:integer().notNull().default(0)},t=>[index("members_room").on(t.room,t.seen)]);
+export const events=sqliteTable("events",{seq:integer().primaryKey({autoIncrement:true}),room:text().notNull().references(()=>rooms.id),who:text().notNull(),kind:text().notNull(),at:real().notNull(),data:text().notNull(),target:text().notNull().default(""),nonce:text().notNull()},t=>[uniqueIndex("event_idempotency").on(t.room,t.who,t.nonce),index("events_room_cursor").on(t.room,t.seq)]);
+

@@ -1,0 +1,12 @@
+/node_modules/
+/dist/
+/build/
+/.sites-runtime/
+/.wrangler/
+/.env
+/.venv/
+/data/
+__pycache__/
+*.pyc
+/web-dist/
+/hosted/assets.generated.mjs

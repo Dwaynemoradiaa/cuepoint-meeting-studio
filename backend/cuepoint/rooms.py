@@ -95,7 +95,7 @@ def read_events(rid,token,after,present=False):
           WHERE room=? AND seq>? AND (target='' OR target=?) AND (kind<>'signal' OR at>?)
           ORDER BY seq LIMIT 250""",(rid,max(0,after),me["id"],time.time()-45))
         for row in rows:row["data"]=json.loads(row["data"])
-        return {"room":public(room),"members":people,"events":rows,"more":len(rows)==250}
+        return {"serverNow":time.time(),"room":public(room),"members":people,"events":rows,"more":len(rows)==250}
 
 
 def clean_event(kind,d):

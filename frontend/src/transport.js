@@ -17,7 +17,9 @@ export class MeetingMedia {
       this.lk.on(RoomEvent.ParticipantDisconnected,p=>{this.remote.delete(p.identity);this.notify();});
       await this.lk.connect(this.config.url,this.config.token);if(this.closed){await this.lk.disconnect();return;}
     }
-    await send(this.s,"ready",{epoch:this.epoch});this.notify();
+    const ready=await send(this.s,"ready",{epoch:this.epoch});
+    this.notify();
+    return ready.seq;
   }
   notify(){
     if(this.closed)return;
@@ -47,7 +49,17 @@ export class MeetingMedia {
         if(description.type==="answer"&&p.pc.signalingState!=="have-local-offer")return;
         await p.pc.setRemoteDescription(description);
         for(const ice of p.ice.splice(0))await p.pc.addIceCandidate(ice);
-        if(description.type==="offer"){await p.pc.setLocalDescription(await p.pc.createAnswer());await this.signal(ev.who,{description:p.pc.localDescription.toJSON()});}
+        if(description.type==="offer"){
+          // Bind our outgoing tracks to the media sections in the remote offer.
+          for(const transceiver of p.pc.getTransceivers()){
+            const audio=transceiver.receiver.track.kind==="audio";
+            p[audio?"a":"v"]=transceiver;
+            transceiver.direction="sendrecv";
+            await transceiver.sender.replaceTrack(audio?this.audio:this.screen||this.video);
+          }
+          await p.pc.setLocalDescription(await p.pc.createAnswer());
+          await this.signal(ev.who,{description:p.pc.localDescription.toJSON()});
+        }
       }else if(candidate){if(p.pc.remoteDescription)await p.pc.addIceCandidate(candidate);else p.ice.push(candidate);}
     }
   }
@@ -56,20 +68,26 @@ export class MeetingMedia {
   peer(pid){
     if(this.peers.has(pid))return this.peers.get(pid);
     const pc=new RTCPeerConnection({iceServers:this.config.iceServers});const stream=new MediaStream();
-    const p={pc,ice:[],a:pc.addTransceiver(this.audio||"audio",{direction:"sendrecv"}),v:pc.addTransceiver(this.screen||this.video||"video",{direction:"sendrecv"})};
+    const p={pc,ice:[],a:null,v:null};
     pc.ontrack=e=>{if(!stream.getTrackById(e.track.id))stream.addTrack(e.track);this.remote.set(pid,stream);this.notify();};
     pc.onicecandidate=e=>{if(e.candidate&&!this.closed)this.signal(pid,{candidate:e.candidate.toJSON()}).catch(this.error);};
     pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&!this.closed)this.error("Media could not connect. Retry the room or configure TURN on this server.");};
     this.peers.set(pid,p);return p;
   }
-  async offer(p,pid){if(p.pc.signalingState!=="stable")return;await p.pc.setLocalDescription(await p.pc.createOffer());await this.signal(pid,{description:p.pc.localDescription.toJSON()});}
+  async offer(p,pid){
+    if(p.pc.signalingState!=="stable")return;
+    p.a??=p.pc.addTransceiver(this.audio||"audio",{direction:"sendrecv"});
+    p.v??=p.pc.addTransceiver(this.screen||this.video||"video",{direction:"sendrecv"});
+    await p.pc.setLocalDescription(await p.pc.createOffer());
+    await this.signal(pid,{description:p.pc.localDescription.toJSON()});
+  }
   drop(pid){const p=this.peers.get(pid);if(p)p.pc.close();this.peers.delete(pid);this.remote.delete(pid);this.notify();}
   async publish(kind){
     const track=kind==="audio"?this.audio:this.screen||this.video;
     if(this.lk){
       const prev=this["pub"+kind];if(prev){await this.lk.localParticipant.unpublishTrack(prev,false);this["pub"+kind]=null;}
       if(track){const publication=await this.lk.localParticipant.publishTrack(track);this["pub"+kind]=publication.track;}
-    }else await Promise.all([...this.peers.values()].map(p=>(kind==="audio"?p.a:p.v).sender.replaceTrack(track)));
+    }else await Promise.all([...this.peers.values()].map(p=>(kind==="audio"?p.a:p.v)?.sender.replaceTrack(track)));
     this.notify();
   }
   async toggle(key){

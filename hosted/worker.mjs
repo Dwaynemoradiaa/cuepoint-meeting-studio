@@ -42,7 +42,7 @@ async function handle(req,env){
    if(!re.meta.changes)fail(409,"This room is full.");
   }
   const [members,ev]=await db.batch([q("SELECT id,name,host,seen,joined,departed FROM members WHERE room=? ORDER BY joined,id",rid),q("SELECT seq,who,kind,at,data,nonce,target FROM events WHERE room=? AND seq>? AND (target='' OR target=?) AND (kind<>'signal' OR at>?) ORDER BY seq LIMIT 250",rid,rawAfter,p.id,t-45)]);
-  return json({room:publicRoom(room),members:members.results,events:ev.results.map(e=>({...e,data:JSON.parse(e.data)})),more:ev.results.length===250});
+  return json({serverNow:t,room:publicRoom(room),members:members.results,events:ev.results.map(e=>({...e,data:JSON.parse(e.data)})),more:ev.results.length===250});
  }
  if(op==="events"&&method==="POST"){
   const b=await body(req),n=key(b.nonce),k=b.kind,d=b.data;if(!d||typeof d!=="object")fail(422,"Invalid action.");let a={},target="",side;

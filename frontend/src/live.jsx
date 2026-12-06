@@ -172,6 +172,7 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
     [moment, setMoment] = useState(null),
     [lastChat, readChat] = useState(0);
   const media = useRef(null),
+    clock = useRef(null),
     own = useRef(null),
     flagsRef = useRef(OFF),
     speechStop = useRef(null),
@@ -251,7 +252,7 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
     dead.current = false;
     let alive = true,
       off = () => {};
-    const opened = Date.now() / 1000;
+    let readySeq = Infinity;
     const manager = new MeetingMedia(
       s,
       (view) => {
@@ -281,7 +282,7 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
     media.current = manager;
     async function connect() {
       try {
-        await manager.init();
+        readySeq = await manager.init();
         if (alive) await send(s, "media", OFF);
       } catch (e) {
         if (alive) setError(e.message);
@@ -294,9 +295,10 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
           if (!alive) return;
           for (const e of f.events) {
             if (["signal", "ready", "leave"].includes(e.kind)) {
-              if (e.at >= opened - 2 && f.members.some((p) => p.id === e.who)) manager.enqueue(e);
+              if (e.seq > readySeq && f.members.some((p) => p.id === e.who)) manager.enqueue(e);
             } else events.current.push(e);
           }
+          clock.current = { server: f.serverNow, local: performance.now() };
           const model = assemble(f.room, f.members, events.current);
           setRoom(model);
           if (model.ended) {
@@ -463,7 +465,7 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
     const text = (isNote ? note : chat).trim();
     if (!text) return;
     await act("send", async () => {
-      const at = Math.max(0, Date.now() / 1000 - room.created);
+      const at = Math.max(0, meetingNow() - room.created);
       await send(
         s,
         isNote ? "note" : "chat",
@@ -496,10 +498,14 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
         </button>
       </main>
     );
+  function meetingNow() {
+    const sync = clock.current;
+    return sync?.server == null ? Date.now() / 1000 : sync.server + (performance.now() - sync.local) / 1000;
+  }
   const active = room.speakers.filter(
-    (p) => p.id === s.pid || (!p.departed && p.seen > Date.now() / 1000 - 60),
+    (p) => p.id === s.pid || (!p.departed && p.seen > meetingNow() - 60),
   );
-  const elapsed = Math.max(0, Date.now() / 1000 - room.created),
+  const elapsed = Math.max(0, meetingNow() - room.created),
     suggested = room.tasks.filter((t) => t.suggested && !t.done).length;
   const name = (who) => room.speakers.find((p) => p.id === who)?.name || "Participant";
   const unavailable = !!busy || finish;

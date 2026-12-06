@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AudioLines,
   Camera,
   CameraOff,
   Captions,
@@ -30,6 +31,9 @@ import { MeetingMedia } from "./transport.js";
 import { speech, recordClip, browserSpeech } from "./capture.js";
 import { Avatar, Empty, Mark, Modal } from "./ui.jsx";
 import { RoomTool, useCopilot } from "./review.jsx";
+
+import { useKid } from "./use-kid.js";
+import { KidPanel } from "./kid-panel.jsx";
 
 const OFF = { mic: false, camera: false, screen: false, recording: false, captions: false };
 const visionURL = "/vision/vision.js";
@@ -163,6 +167,7 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
     [, tick] = useState(0),
     [error, setError] = useState(""),
     [partial, setPartial] = useState(""),
+    [captionPending, setCaptionPending] = useState(false),
     [drawer, setDrawer] = useState(""),
     [dialog, setDialog] = useState(""),
     [gesture, setGesture] = useState(""),
@@ -186,7 +191,9 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
   const drawerClose = useRef(null),
     chatEnd = useRef(null),
     copilot = useCopilot(s);
+  const kid = useKid(s, () => setDrawer(""));
   function openTool(section, source) {
+    kid.minimize();
     setDrawer(section);
     setMoment(source ? { id: source, key: id() } : null);
     if (section === "Chat") readChat(room?.chats.length || 0);
@@ -241,6 +248,7 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
     }
   }
   async function dispose() {
+    kid.dispose();
     const stop = speechStop.current;
     speechStop.current = null;
     stopGest();
@@ -294,12 +302,15 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
         (f) => {
           if (!alive) return;
           for (const e of f.events) {
+            if (["kid_preview", "kid_question", "kid_taken"].includes(e.kind)) continue;
             if (["signal", "ready", "leave"].includes(e.kind)) {
               if (e.seq > readySeq && f.members.some((p) => p.id === e.who)) manager.enqueue(e);
+              if (e.kind !== "signal") events.current.push(e);
             } else events.current.push(e);
           }
           clock.current = { server: f.serverNow, local: performance.now() };
           const model = assemble(f.room, f.members, events.current);
+          kid.frame(f, model);
           setRoom(model);
           if (model.ended) {
             if (!closing.current) {
@@ -354,6 +365,12 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
   }
   function onWords(data) {
     if (dead.current) return;
+    if (data.type === "ready") {
+      setCaptionPending(false);
+      setFlags({ captions:true });
+      return;
+    }
+    kid.words(data);
     setPartial(data.type === "partial" ? data.text : "");
     const match =
       data.type === "final" && data.text.match(/^\s*(?:hey[, ]+)?(?:cue\s?point|assistant)[, :]+(.+)/i);
@@ -362,7 +379,7 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
       copilot.ask(match[1]);
     }
   }
-  async function captions(browser = false) {
+  async function captions(choice = "") {
     if (speechStop.current) {
       const finishSpeech = speechStop.current;
       speechStop.current = null;
@@ -371,23 +388,27 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
       setPartial("");
       return;
     }
-    if (status.transcription === "none" && !browser) {
+    if (!choice && ["none","gemini"].includes(status.transcription)) {
       setDialog("captionConsent");
       return;
     }
     if (!media.current.audio) await media.current.toggle("audio");
     const done = (err) => {
       speechStop.current = null;
+      if (!dead.current) { kid.finishVoice(); setCaptionPending(false); }
       if (!dead.current) {
         setFlags({ captions: false });
         setPartial("");
         if (err) setError(err);
       }
     };
-    speechStop.current = browser
-      ? browserSpeech(s, room.created, onWords, done)
-      : await speech(s, media.current.audio, onWords, done);
-    setFlags({ captions: true });
+    if (choice === "browser") {
+      speechStop.current = browserSpeech(s, room.created, onWords, done, meetingNow);
+      setFlags({ captions:true });
+    } else {
+      setCaptionPending(true);
+      speechStop.current = await speech(s, media.current.audio, onWords, done);
+    }
     setDialog("");
   }
   async function toggleRecording() {
@@ -505,6 +526,8 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
   const active = room.speakers.filter(
     (p) => p.id === s.pid || (!p.departed && p.seen > meetingNow() - 60),
   );
+  const anyKid = active.some(p => room.kid[p.id]);
+  const captioners = active.filter(p => (p.id === s.pid ? flags : room.media[p.id])?.captions).map(p => p.name);
   const elapsed = Math.max(0, meetingNow() - room.created),
     suggested = room.tasks.filter((t) => t.suggested && !t.done).length;
   const name = (who) => room.speakers.find((p) => p.id === who)?.name || "Participant";
@@ -549,6 +572,7 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
             <div className="call-meta">
               <span className="live-status">Live</span>
               <time>{stamp(elapsed)}</time>
+              {anyKid && <button className="kid-indicator" title="Kid is on in this meeting" onClick={kid.open}>Kid on</button>}
             </div>
           </div>
         </div>
@@ -607,6 +631,9 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
               {s.name} · {partial}
             </div>
           )}
+          <KidPanel kid={kid} provider={status.kid} host={s.host} captions={flags.captions} captioners={captioners}
+            voice={() => act("captions", () => captions())} voiceBusy={unavailable} voicePending={captionPending} toast={toast}
+            focusDock={() => document.querySelector(".dock-kid")?.focus({preventScroll:true})}/>
         </section>
         {tools.includes(drawer) && (
           <aside className="call-drawer" aria-label={displayName[drawer] || drawer}>
@@ -796,11 +823,12 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
             action={(e) => toggleTool("Transcript", e)}
           />
           <DockButton
-            icon={Sparkles}
-            label="Copilot"
-            active={drawer === "Copilot"}
-            extra="dock-copilot"
-            action={(e) => toggleTool("Copilot", e)}
+            icon={AudioLines}
+            label="Kid"
+            description={kid.opened ? "Minimize Kid assistant" : "Open Kid"}
+            active={kid.opened}
+            extra={"dock-kid" + (kid.offer && !kid.opened ? " unread" : "")}
+            action={() => kid.opened ? kid.minimize() : kid.open()}
           />
           <DockButton
             icon={Ellipsis}
@@ -830,16 +858,23 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
       {dialog === "captionConsent" && (
         <Modal title="Start live captions" onClose={() => setDialog("")}>
           <p>
-            {voiceSupported()
-              ? "Your browser’s speech service may receive microphone audio. Your captions will be shared with this meeting."
+            {status.transcription === "gemini"
+              ? "Gemini Live can transcribe your microphone. Captions are shared in this room, and Kid sends a question to the model for the person answering."
+              : voiceSupported()
+              ? "Your browser’s speech service may receive microphone audio. Your captions are shared with this meeting. When Kid is on, a question can be sent to the AI model for the person answering."
               : "This browser has no speech recognition available. You can write timestamped notes here. For live speech, use a supported browser or a server with Deepgram or Faster-Whisper configured."}
           </p>
           <div className="inline">
+            {status.transcription === "gemini" && (
+              <button className="primary" disabled={unavailable} onClick={() => act("caption", () => captions("server"))}>
+                Use Gemini captions
+              </button>
+            )}
             {voiceSupported() && (
               <button
-                className="primary"
+                className={status.transcription === "gemini" ? "secondary" : "primary"}
                 disabled={unavailable}
-                onClick={() => act("caption", () => captions(true))}
+                onClick={() => act("caption", () => captions("browser"))}
               >
                 Use browser captions
               </button>

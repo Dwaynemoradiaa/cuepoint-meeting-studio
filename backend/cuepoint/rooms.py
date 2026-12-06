@@ -92,8 +92,9 @@ def read_events(rid,token,after,present=False):
             if me["departed"] or me["seen"]<now-9:db.execute("UPDATE members SET seen=?,departed=0 WHERE id=?",(now,me["id"]))
         people=db.many("SELECT id,name,host,seen,joined,departed FROM members WHERE room=? ORDER BY joined,id",(rid,))
         rows=db.many("""SELECT seq,who,kind,at,data,nonce,target FROM events
-          WHERE room=? AND seq>? AND (target='' OR target=?) AND (kind<>'signal' OR at>?)
-          ORDER BY seq LIMIT 250""",(rid,max(0,after),me["id"],time.time()-45))
+          WHERE room=? AND seq>? AND (target='' OR target=?) AND kind<>'kid_use' AND (kind<>'signal' OR at>?)
+          AND (kind<>'kid_preview' OR at>?) AND (kind<>'kid_question' OR at>?)
+          ORDER BY seq LIMIT 250""",(rid,max(0,after),me["id"],time.time()-45,time.time()-8,time.time()-300))
         for row in rows:row["data"]=json.loads(row["data"])
         return {"serverNow":time.time(),"room":public(room),"members":people,"events":rows,"more":len(rows)==250}
 
@@ -114,6 +115,14 @@ def clean_event(kind,d):
     if kind=="complete":return {"id":identifier(d.get("id")),"done":d.get("done") is True}
     if kind in ("hand","lock"):return {k:d.get(k) is True for k in (["raised"] if kind=="hand" else ["locked"])}
     if kind=="media":return {k:d.get(k) is True for k in ("mic","camera","screen","recording","captions")}
+    if kind=="kid_state":return {"enabled":d.get("enabled") is True}
+    if kind=="kid_preview":return {"turn":identifier(d.get("turn")), "text":text(d.get("text"),800,False)}
+    if kind=="kid_question":
+        refs=d.get("refs")
+        if not isinstance(refs,list) or not 1<=len(refs)<=8:fail(422,"A question needs a live caption.")
+        refs=[identifier(ref) for ref in refs]
+        if len(set(refs))!=len(refs):fail(422,"Duplicate caption.")
+        return {"turn":identifier(d.get("turn")), "refs":refs, "earlier":text(d.get("earlier",""),1500,False)}
     if kind=="ready":return {"epoch":identifier(d.get("epoch"))}
     if kind in ("end","leave"):return {}
     if kind=="signal":
@@ -123,10 +132,19 @@ def clean_event(kind,d):
     fail(422,"Unknown meeting action.")
 
 
+def caption_text(db, rid, speaker, refs, since):
+    placeholders = ",".join("?" for _ in refs)
+    rows = db.many(f"""SELECT data FROM events WHERE room=? AND who=? AND kind='caption' AND at>=?
+                       AND nonce IN ({placeholders}) ORDER BY seq""", (rid, speaker, since, *refs))
+    if len(rows) != len(refs):
+        fail(422, "The live caption for this question is unavailable.")
+    return " ".join(json.loads(row["data"])["text"] for row in rows)[:6000]
+
+
 def append_event(rid,token,body,record=False):
     kind=body.get("kind");nonce=identifier(body.get("nonce"));now=time.time()
     data=body["data"] if record and kind=="recording" else clean_event(kind,body.get("data",{}))
-    target=identifier(body.get("target")) if kind=="signal" else ""
+    target=identifier(body.get("target")) if kind in ("signal","kid_preview") or (kind=="kid_question" and body.get("target")) else ""
     with session(write=True) as db:
         me=member(db,rid,token);room=get_room(db,rid,lock=True)
         previous=db.one("SELECT seq FROM events WHERE room=? AND who=? AND nonce=?",(rid,me["id"],nonce))
@@ -134,6 +152,10 @@ def append_event(rid,token,body,record=False):
         if kind in ("end","lock") and not me["host"]:fail(403,"Only the host can do that.")
         if room["ended"] and kind not in ("task","complete","decision","doc","recording","leave"):fail(409,"The meeting has ended.")
         if target and not db.one("SELECT id FROM members WHERE room=? AND id=?",(rid,target)):fail(422,"Unknown participant.")
+        if kind in ("kid_question","kid_preview") and target==me["id"]:fail(422,"Choose another participant.")
+        if kind=="kid_question":caption_text(db,rid,me["id"],data["refs"],now-180)
+        if kind in ("kid_preview","kid_question","end"):
+            db.execute("DELETE FROM events WHERE room=? AND kind='kid_preview' AND (at<? OR ?='end')",(rid,now-8,kind))
         if data.get("owner") and not db.one("SELECT id FROM members WHERE room=? AND id=?",(rid,data["owner"])):fail(422,"Unknown task owner.")
         if kind in ("task","decision") and data.get("source") and not db.one("SELECT seq FROM events WHERE room=? AND nonce=? AND kind IN ('caption','note')",(rid,data["source"])):fail(422,"Unknown transcript moment.")
         if kind=="complete":

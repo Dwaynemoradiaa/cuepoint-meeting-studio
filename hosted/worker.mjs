@@ -1,4 +1,5 @@
 import {retrieve,stamp} from "../frontend/src/domain.mjs";
+import {captionText,kidAnswer,kidAvailable} from "./kid.mjs";
 import assets from "./assets.generated.mjs";
 const fail=(s,m)=>{throw new Response(JSON.stringify({detail:m}),{status:s,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{"Content-Type":"application/json","Cache-Control":"private, no-store","Referrer-Policy":"same-origin"}});
@@ -11,9 +12,9 @@ async function body(req,max=99000){if(Number(req.headers.get("Content-Length"))>
 const publicRoom=r=>({id:r.id,title:r.title,created:r.created,ended:r.ended,locked:r.locked});
 async function handle(req,env){
  const u=new URL(req.url),path=u.pathname,method=req.method;
- if(path==="/api/status")return json({service:"Cuepoint hosted studio",events:"poll",transcription:"none",copilot:env.LLM_API_KEY?"LLM + sources":"Source search",database:"D1",media:"mesh",hostCode:!!env.CUEPOINT_HOST_CODE,recordings:"R2"});
+ if(path==="/api/status")return json({service:"Cuepoint hosted studio",events:"poll",kid:kidAvailable(env),transcription:"none",copilot:env.LLM_API_KEY?"LLM + sources":"Source search",database:"D1",media:"mesh",hostCode:!!env.CUEPOINT_HOST_CODE,recordings:"R2"});
  if(!path.startsWith("/api/"))return serve(req,env,path);
- const match=path.match(/^\/api\/rooms(?:\/([a-f0-9]{16,32})(?:\/(join|events|ask|connection|clips)(?:\/([\w-]{1,90}))?)?)?$/);
+ const match=path.match(/^\/api\/rooms(?:\/([a-f0-9]{16,32})(?:\/(join|events|ask|kid|connection|clips)(?:\/([\w-]{1,90}))?)?)?$/);
  if(!match)fail(404,"Route unavailable.");
  const [,rid,op,clip]=match, db=env.DB, q=(sql,...v)=>db.prepare(sql).bind(...v);
  if((!rid||op==="join")&&method==="POST"){
@@ -41,7 +42,7 @@ async function handle(req,env){
    const re=await q("UPDATE members SET seen=?,departed=0 WHERE id=? AND ((departed=0 AND seen>?) OR (SELECT count(*) FROM members WHERE room=? AND id<>? AND departed=0 AND seen>?)<8)",t,p.id,t-60,rid,p.id,t-60).run();
    if(!re.meta.changes)fail(409,"This room is full.");
   }
-  const [members,ev]=await db.batch([q("SELECT id,name,host,seen,joined,departed FROM members WHERE room=? ORDER BY joined,id",rid),q("SELECT seq,who,kind,at,data,nonce,target FROM events WHERE room=? AND seq>? AND (target='' OR target=?) AND (kind<>'signal' OR at>?) ORDER BY seq LIMIT 250",rid,rawAfter,p.id,t-45)]);
+  const [members,ev]=await db.batch([q("SELECT id,name,host,seen,joined,departed FROM members WHERE room=? ORDER BY joined,id",rid),q("SELECT seq,who,kind,at,data,nonce,target FROM events WHERE room=? AND seq>? AND (target='' OR target=?) AND kind<>'kid_use' AND (kind<>'signal' OR at>?) AND (kind<>'kid_preview' OR at>?) AND (kind<>'kid_question' OR at>?) ORDER BY seq LIMIT 250",rid,rawAfter,p.id,t-45,t-8,t-300)]);
   return json({serverNow:t,room:publicRoom(room),members:members.results,events:ev.results.map(e=>({...e,data:JSON.parse(e.data)})),more:ev.results.length===250});
  }
  if(op==="events"&&method==="POST"){
@@ -63,6 +64,22 @@ async function handle(req,env){
    a={text:str(d.text,4000),start:d.start,end:d.end,method:str(d.method||"manual",32)};
   }else if(k==="hand")a={raised:d.raised===true};
   else if(k==="media")for(const f of ["mic","camera","screen","recording","captions"])a[f]=d[f]===true;
+  else if(k==="kid_state")a={enabled:d.enabled===true};
+  else if(k==="kid_preview"||k==="kid_question"){
+   target=k==="kid_preview"||b.target?key(b.target):"";
+   if(target&&(target===p.id||!await q("SELECT id FROM members WHERE room=? AND id=?",rid,target).first()))fail(422,"Choose another participant.");
+   a={turn:key(d.turn)};
+   if(k==="kid_preview"){
+    if(typeof d.text!=="string"||d.text.length>800)fail(422,"Invalid live preview.");
+    a.text=d.text;
+   }else{
+    if(!Array.isArray(d.refs)||d.refs.length<1||d.refs.length>8||new Set(d.refs).size!==d.refs.length)fail(422,"A question needs a live caption.");
+    a.refs=d.refs.map(key);
+    a.earlier=d.earlier?str(d.earlier,1500):"";
+    await captionText(q,rid,p.id,a.refs,now()-180,fail);
+   }
+   side=q("DELETE FROM events WHERE room=? AND kind='kid_preview' AND at<?",rid,now()-8);
+  }
   else if(k==="ready")a={epoch:key(d.epoch)};
   else if(k==="signal"){if((!d.candidate&&!d.description)||JSON.stringify(d).length>24000)fail(422,"Invalid signaling message.");target=key(b.target);if(!await q("SELECT id FROM members WHERE id=? AND room=?",target,rid).first())fail(422,"Unknown participant.");a={epoch:key(d.epoch),...(d.candidate?{candidate:d.candidate}:{description:d.description})};}
   else if(k==="end")side=q("UPDATE rooms SET ended=COALESCE(ended,?) WHERE id=?",now(),rid);
@@ -74,6 +91,7 @@ async function handle(req,env){
   const find=q("SELECT seq FROM events WHERE room=? AND who=? AND nonce=?",rid,p.id,n);
   const result=await db.batch(side?[put,side,find]:[put,find]);const row=result.at(-1).results[0];if(!row)fail(409,"Meeting has ended.");return json(row);
  }
+ if(op==="kid"&&method==="POST")return kidAnswer({env,db,q,room,person:p,input:await body(req,1500),fail,request:req});
  if(op==="ask"&&method==="POST"){
   const d=await body(req,5000),question=str(d.question,1200);
   const rows=(await q("SELECT e.nonce,e.kind,e.data,m.name FROM events e JOIN members m ON m.id=e.who WHERE e.room=? AND e.kind IN ('doc','caption','note','decision','task') ORDER BY e.seq DESC",rid).all()).results;

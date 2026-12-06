@@ -20,12 +20,22 @@ The video stage opens first. Pick a tool on the control bar to reveal its side p
 | Mic, Camera, Share | Turn devices on or off and share your screen. |
 | Chat | Send messages to people in this room. |
 | Captions | Start your own captions, see other speakers, or save a timestamped written note. Using the browser’s speech service requires a separate opt-in. |
-| Copilot | Ask about a shared document or the conversation. With captions on, say “Hey Cuepoint, which decisions were made?” Select a citation to read its source. |
+| Kid | Open your private live answer panel. Kid can answer spoken questions using general knowledge or optional meeting documents. |
+| More → Ask copilot | Ask about a shared document or the conversation. With captions on, say “Hey Cuepoint, which decisions were made?” Select a citation to read its source. |
 | More → Shared documents | Paste source material or import a TXT, Markdown, or CSV file up to 96 KB. |
 | More → Decisions and source checks / Follow-ups | Save decisions and assign tasks with links to specific transcript moments. Spoken commitments can generate suggested follow-ups. |
 | More → Record my microphone | Share a clip of your own audio. Others see the recording indicator. |
 | More → Detect raised hand locally | Turn on the camera and hold an open palm in its upper half. Raise your hand manually from the same menu. |
 | Leave | Leave and rejoin later, or choose **End for everyone** as host to close the room and open its recap. |
+
+## Kid in a live call
+
+1. On the Cuepoint service in Render, open **Environment**, add `GEMINI_API_KEY` with your Google AI Studio key, save and deploy. For a local run, put the same value in `.env`. The default answer model is `gemini-flash-latest`. Override it with `KID_MODEL` if needed. An existing OpenAI-compatible `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` also work. Keys belong on the server.
+2. Each participant who wants suggestions chooses **Kid → Turn on Kid**. The room shows **Kid on**. Each person who wants their spoken questions recognized chooses **Start my captions**. On Render, choose **Use Gemini captions** to stream microphone audio for transcription using the same key. You can also choose browser recognition on a supported device. Configured Deepgram or Faster-Whisper providers remain available.
+3. Ask a question aloud. In a two-person meeting Kid can infer the other participant. In a group use their display name or “Host”. Clear follow-ups use the recent exchange. An open group question can be claimed once with **Answer this**. Private answers stream into the recipient’s panel. **Expand** gives long explanations more room.
+4. **Kid settings → Use shared documents** includes relevant excerpts in the next answer. The model can answer general questions without documents.
+
+Captions remain part of the shared transcript. Kid sends the spoken question and relevant follow-up context to the configured model. Answers are delivered over the recipient’s authenticated request and held in that browser tab for the call. **Turn off Kid** clears the private answer history. Interim text depends on the speech provider. Shared microphones identify the participant who owns the device.
 
 ## After the call
 
@@ -54,7 +64,7 @@ Copy `.env.example` to `.env` for local configuration. Enter the same names in y
 | Recording storage | Set `S3_BUCKET`, credentials and `AWS_REGION`. Set `S3_ENDPOINT_URL` for an S3-compatible provider such as R2. Clips are readable through room-authenticated routes and limited to 24 MiB each. |
 | Background analytics | Set `REDIS_URL` and run `celery -A backend.cuepoint.jobs:queue worker -l INFO`. Closing a meeting or completing a follow-up can refresh its versioned analytics cache in the background. Review requests also compute fresh results if the worker is unavailable. |
 
-Copilot evidence and vector search are scoped to the meeting. Audio sharing and captions are separate choices. Faster-Whisper processes the input on the Cuepoint server. Deepgram receives the opted-in audio when configured. Browser recognition can use the browser vendor’s service. Raised-hand detection uses your camera on your own device and broadcasts a hand-raised event. The portable release bundles the model and WebAssembly files.
+Copilot evidence and vector search are scoped to the meeting. Audio sharing and captions are separate choices. Gemini Live receives the opted-in microphone stream when you select Gemini captions. Faster-Whisper processes the input on the Cuepoint server. Deepgram receives the opted-in audio when configured. Browser recognition can use the browser vendor’s service. Raised-hand detection uses your camera on your own device and broadcasts a hand-raised event. The portable release bundles the model and WebAssembly files.
 
 ## Understanding the numbers
 

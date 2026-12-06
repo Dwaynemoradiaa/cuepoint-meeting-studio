@@ -8,8 +8,8 @@ export async function speech(s,track,onText,onDone){
     node=new AudioWorkletNode(ac,"cuepoint-pcm",{numberOfOutputs:0});ws=new WebSocket(socketURL(s));
     const timeout=setTimeout(()=>{if(!connected)close("Captions could not connect to the speech provider.");},30000);
     ws.onopen=()=>ws.send(JSON.stringify({token:s.token,purpose:"audio"}));
-    ws.onmessage=({data})=>{const msg=JSON.parse(data);if(msg.type==="ready"&&!connected&&!stopping){connected=true;clearTimeout(timeout);source.connect(node);}
-      if(msg.type==="final"||msg.type==="partial")onText(msg);
+    ws.onmessage=({data})=>{const msg=JSON.parse(data);if(msg.type==="ready"&&!connected&&!stopping){connected=true;clearTimeout(timeout);source.connect(node);onText({type:"ready"});}
+      if(["final","partial","boundary"].includes(msg.type))onText(msg);
       if(msg.type==="error"){clearTimeout(timeout);close(msg.message);}};
     ws.onclose=()=>{clearTimeout(timeout);close(stopping?"":"The caption stream disconnected.");};
     node.port.onmessage=e=>{if(ws.readyState===1&&!stopping&&ws.bufferedAmount<256000)ws.send(e.data);};
@@ -31,12 +31,12 @@ export function recordClip(s,track,created,onError,onSaved){
 }
 
 
-export function browserSpeech(s,created,onText,onDone){
+export function browserSpeech(s,created,onText,onDone,now=()=>Date.now()/1000){
   const Recognition=globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition;
   if(!Recognition)throw Error("Browser speech recognition is unavailable here.");
   const recognition=new Recognition();
   recognition.lang=navigator.language||"en-US";recognition.continuous=true;recognition.interimResults=true;
-  const elapsed=()=>Math.max(0,Date.now()/1000-created);
+  const elapsed=()=>Math.max(0,now()-created);
   let stopped=false,ended=false,timer,last=elapsed(),start=last,chain=Promise.resolve();
   let resolveClosed;const closed=new Promise(resolve=>{resolveClosed=resolve;});
   const finish=message=>{if(ended)return;ended=true;stopped=true;clearTimeout(timer);resolveClosed();onDone(message);};

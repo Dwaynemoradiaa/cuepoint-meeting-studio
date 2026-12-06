@@ -24,7 +24,7 @@ export function actionCandidate(text) {
 export function assemble(room,members,events) {
   const model={id:room.id,title:room.title,date:new Date(room.created*1000).toISOString(),created:room.created,ended:room.ended,
     locked:Boolean(room.locked),duration:Math.max(0,(room.ended??Date.now()/1000)-room.created),speakers:members.map((m,i)=>({...m,color:COLORS[i%COLORS.length],role:m.host?"Host":"Participant"})),
-    transcript:[],tasks:[],decisions:[],docs:[],checks:[],chats:[],recordings:[],raised:{},media:{},summary:"",live:!room.ended};
+    transcript:[],tasks:[],decisions:[],docs:[],checks:[],chats:[],recordings:[],raised:{},media:{},kid:{},summary:"",live:!room.ended};
   const tasks=new Map(), docs=new Map();
   for (const ev of events) {
     const d=typeof ev.data==="string"?JSON.parse(ev.data):ev.data;
@@ -40,6 +40,8 @@ export function assemble(room,members,events) {
     if(ev.kind==="doc")docs.set(ev.nonce,{id:ev.nonce,...d});
     if(ev.kind==="chat")model.chats.push({id:ev.nonce,speaker:ev.who,at:ev.at,text:d.text});
     if(ev.kind==="hand")model.raised[ev.who]=d.raised;
+    if(ev.kind==="kid_state")model.kid[ev.who]=d.enabled;
+    if(ev.kind==="ready" || ev.kind==="leave")delete model.kid[ev.who];
     if(ev.kind==="media")model.media[ev.who]=d;
     if(ev.kind==="recording")model.recordings.push({...d,id:ev.nonce,speaker:ev.who});
   }

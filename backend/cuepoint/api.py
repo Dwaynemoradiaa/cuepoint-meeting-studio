@@ -16,9 +16,9 @@ from fastapi import FastAPI, BackgroundTasks, HTTPException, Request, WebSocket,
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from . import database, rooms
+from . import database, kid, rooms
 from .copilot import answer
-from .speech import transcribe
+from .speech import speech_provider, transcribe
 from .insights import analyze
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -31,9 +31,6 @@ async def lifespan(app):
     database.close()
 
 app=FastAPI(title="Cuepoint",version="1.0",lifespan=lifespan,docs_url="/api/docs",openapi_url="/api/openapi.json",redoc_url=None)
-
-def stt():
-    return os.getenv("STT_PROVIDER","deepgram" if os.getenv("DEEPGRAM_API_KEY") else "none")
 
 def credentials(request):
     return rooms.token_from(request.headers.get("Authorization",""))
@@ -53,7 +50,7 @@ async def body(request,limit=120000):
 
 @app.get("/api/status")
 def status():
-    return {"service":"FastAPI","events":"websocket","transcription":stt(),"copilot":"LLM + sources" if os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") else "Source search",
+    return {"service":"FastAPI","kid":bool(kid.provider()[0]),"events":"websocket","transcription":speech_provider(),"copilot":"LLM + sources" if os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") else "Source search",
             "database":"PostgreSQL" if database.POSTGRES else "SQLite","media":"livekit" if all(os.getenv(k) for k in ("LIVEKIT_URL","LIVEKIT_API_KEY","LIVEKIT_API_SECRET")) else "mesh",
             "hostCode":bool(os.getenv("CUEPOINT_HOST_CODE")),"recordings":"S3" if os.getenv("S3_BUCKET") else "Local disk"}
 
@@ -94,6 +91,10 @@ def review_analytics(rid:str,request:Request):
 async def ask(rid:str,request:Request):
     q=rooms.text((await body(request,5000)).get("question"),1200)
     return await answer(rid,credentials(request),q)
+
+@app.post("/api/rooms/{rid}/kid")
+async def live_answer(rid:str,request:Request):
+    return await kid.stream_answer(rid, credentials(request), await body(request, 1500))
 
 @app.get("/api/rooms/{rid}/connection")
 def connection(rid:str,request:Request):

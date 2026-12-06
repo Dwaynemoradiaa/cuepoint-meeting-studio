@@ -1786,6 +1786,13 @@ th {
   }
 }
 @media (max-width: 380px) {
+  .dock {
+    gap: 0.08rem;
+    padding-inline: 0.24rem;
+  }
+  .dock-sep {
+    display: none;
+  }
   .landing-content h1 {
     font-size: 3.3rem;
   }

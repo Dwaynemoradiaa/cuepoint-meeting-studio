@@ -2,13 +2,16 @@
 import asyncio
 import base64
 import json
+import logging
 import os
 import time
 import uuid
 from contextlib import suppress
 from itertools import groupby
+from urllib.parse import urlencode
 from starlette.concurrency import run_in_threadpool
 from websockets.exceptions import WebSocketException
+from . import gemini_errors, local_captions
 from .rooms import append_event
 
 _model=None
@@ -16,6 +19,7 @@ _local_lock=asyncio.Lock()
 
 
 GEMINI_LIVE_URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+logger = logging.getLogger(__name__)
 
 
 def speech_provider():
@@ -39,14 +43,20 @@ async def duplex(forward, receive):
         await asyncio.gather(outgoing, incoming, return_exceptions=True)
 
 
-async def gemini_captions(ws, commit):
+class GeminiRejected(Exception):
+    def __init__(self, error):
+        super().__init__(gemini_errors.describe(error.get("code"), error))
+
+
+async def gemini_captions(ws, commit, ready):
     from websockets.asyncio.client import connect
 
-    key = os.getenv("GEMINI_API_KEY")
+    key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         await ws.send_json({"type":"error","message":"Set GEMINI_API_KEY on the meeting server to use Gemini captions."})
         return
-    async with connect(GEMINI_LIVE_URL, additional_headers={"x-goog-api-key": key},
+    url = GEMINI_LIVE_URL + "?" + urlencode({"key": key})
+    async with connect(url,
                        open_timeout=10, close_timeout=2, max_size=1000000) as upstream:
         await upstream.send(json.dumps({"setup": {
             "model": "models/gemini-3.5-transcribe-live",
@@ -55,16 +65,20 @@ async def gemini_captions(ws, commit):
         }}))
         first = json.loads(await asyncio.wait_for(upstream.recv(), 12))
         if "setupComplete" not in first:
-            raise ValueError("Gemini transcription setup was declined")
-        await ws.send_json({"type":"ready"})
+            raise GeminiRejected(first.get("error", {}))
+        await ready("gemini")
         audio_end = 0.0
+        stopping = False
 
         async def forward():
-            nonlocal audio_end
+            nonlocal audio_end, stopping
             while True:
                 message = await ws.receive()
-                if message["type"] == "websocket.disconnect": return
+                if message["type"] == "websocket.disconnect":
+                    stopping = True
+                    return
                 if message.get("text") == "stop":
+                    stopping = True
                     await upstream.send(json.dumps({"realtimeInput":{"audioStreamEnd":True}}))
                     return
                 pcm = message.get("bytes")
@@ -79,7 +93,7 @@ async def gemini_captions(ws, commit):
             start, last_end = None, 0.0
             async for raw in upstream:
                 part = json.loads(raw)
-                if part.get("error"): raise ValueError("Gemini transcription stopped")
+                if part.get("error"): raise GeminiRejected(part["error"])
                 content = part.get("serverContent", {})
                 interim = content.get("interimInputTranscription", {}).get("text", "")
                 if interim:
@@ -90,6 +104,8 @@ async def gemini_captions(ws, commit):
                     begin = start if start is not None else max(last_end, audio_end - len(final.split())/2.5)
                     await commit(final, begin, audio_end, "Gemini Live")
                     start, last_end = None, audio_end
+            if not stopping:
+                raise ConnectionError("Caption session ended")
         await duplex(forward, receive)
 
 
@@ -106,8 +122,14 @@ def speaker_turns(result):
         yield alt["transcript"],result["start"],result["start"]+result["duration"],None
 
 
-async def transcribe(ws,rid,token,room):
+async def transcribe(ws,rid,token,room,choice=None):
     anchor=max(0,time.time()-room["created"])
+
+    async def ready(provider, notice=""):
+        nonlocal anchor
+        anchor = max(0, time.time() - room["created"])
+        await ws.send_json({"type":"ready", "provider":provider, **({"notice":notice} if notice else {})})
+
     async def commit(text,start,end,source,voice=None):
         if not text.strip():return
         event={"nonce":uuid.uuid4().hex,"kind":"caption","data":{"text":text[:4000],"start":anchor+start,"end":min(time.time()-room["created"],anchor+end),"method":source}}
@@ -116,7 +138,10 @@ async def transcribe(ws,rid,token,room):
         await run_in_threadpool(append_event,rid,token,event)
         await ws.send_json({"type":"final","text":text,"nonce":event["nonce"],"waitForBoundary":source=="Deepgram"})
 
-    mode=speech_provider()
+    mode="local" if choice == "local" else speech_provider()
+    if mode=="local":
+        await local_captions.stream(ws, ready, commit)
+        return
     if mode=="deepgram" and os.getenv("DEEPGRAM_API_KEY"):
         from websockets.asyncio.client import connect
         url="wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&endpointing=300&smart_format=true&diarize_model=latest"
@@ -147,9 +172,18 @@ async def transcribe(ws,rid,token,room):
             await duplex(send, receive)
     elif mode=="gemini":
         try:
-            await gemini_captions(ws, commit)
-        except (OSError, TimeoutError, ValueError, RuntimeError, WebSocketException):
-            await ws.send_json({"type":"error","message":"Gemini captions disconnected. Check the server key and model access, or choose browser captions."})
+            await gemini_captions(ws, commit, ready)
+        except (GeminiRejected, OSError, TimeoutError, ValueError, WebSocketException) as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            reason = getattr(getattr(exc, "rcvd", None), "reason", "")
+            if not reason:
+                reason = getattr(getattr(exc, "response", None), "body", b"")
+            message = str(exc) if isinstance(exc, GeminiRejected) else gemini_errors.describe(status, reason)
+            logger.warning("Gemini captions: %s", message)
+            if choice == "gemini-local" and local_captions.available():
+                await local_captions.stream(ws, ready, commit, message + " Cuepoint English captions are now active.")
+            else:
+                await ws.send_json({"type":"error", "message":message})
     elif mode=="whisper":
         from faster_whisper import WhisperModel
         import numpy as np

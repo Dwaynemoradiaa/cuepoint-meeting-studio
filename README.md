@@ -35,6 +35,8 @@ The video stage opens first. Pick a tool on the control bar to reveal its side p
 3. Ask a question aloud. In a two-person meeting Kid can infer the other participant. In a group use their display name or “Host”. Clear follow-ups use the recent exchange. An open group question can be claimed once with **Answer this**. Private answers stream into the recipient’s panel. **Expand** gives long explanations more room.
 4. **Kid settings → Use shared documents** includes relevant excerpts in the next answer. The model can answer general questions without documents.
 
+If your browser reports a speech network error, choose **Use Cuepoint captions**. The Render Docker image includes an English recognizer that processes the microphone on the meeting server. Gemini Live can also switch to it on disconnect. The default limit is three concurrent English caption streams per server process on the free instance. Set `CUEPOINT_CAPTION_STREAMS` when you have measured capacity on a larger instance. Kid still uses the configured answer model. When Google explicitly rejects a Gemini key, the room shows the error before enabling Kid. [English caption model and license](https://alphacephei.com/vosk/models)
+
 Captions remain part of the shared transcript. Kid sends the spoken question and relevant follow-up context to the configured model. Answers are delivered over the recipient’s authenticated request and held in that browser tab for the call. **Turn off Kid** clears the private answer history. Interim text depends on the speech provider. Shared microphones identify the participant who owns the device.
 
 ## After the call

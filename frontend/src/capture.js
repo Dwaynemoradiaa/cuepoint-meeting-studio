@@ -1,5 +1,5 @@
 import {id,roomApi,socketURL} from "./client.js";
-export async function speech(s,track,onText,onDone){
+export async function speech(s,track,onText,onDone,provider){
   const ac=new AudioContext();let ws,source,node,connected=false,stopping=false,finished=false;
   let resolveClosed;const closed=new Promise(resolve=>{resolveClosed=resolve;});
   function close(message){if(finished)return;finished=true;node?.disconnect();source?.disconnect();ac.close().catch(()=>{});if(ws&&ws.readyState<2)ws.close();resolveClosed();onDone(message);}
@@ -7,8 +7,10 @@ export async function speech(s,track,onText,onDone){
     await ac.resume();await ac.audioWorklet.addModule("/pcm.js");source=ac.createMediaStreamSource(new MediaStream([track]));
     node=new AudioWorkletNode(ac,"cuepoint-pcm",{numberOfOutputs:0});ws=new WebSocket(socketURL(s));
     const timeout=setTimeout(()=>{if(!connected)close("Captions could not connect to the speech provider.");},30000);
-    ws.onopen=()=>ws.send(JSON.stringify({token:s.token,purpose:"audio"}));
-    ws.onmessage=({data})=>{const msg=JSON.parse(data);if(msg.type==="ready"&&!connected&&!stopping){connected=true;clearTimeout(timeout);source.connect(node);onText({type:"ready"});}
+    ws.onopen=()=>ws.send(JSON.stringify({token:s.token,purpose:"audio",provider}));
+    ws.onmessage=({data})=>{const msg=JSON.parse(data);if(msg.type==="ready"&&!stopping){
+      if(!connected){connected=true;clearTimeout(timeout);source.connect(node);}
+      onText(msg);}
       if(["final","partial","boundary"].includes(msg.type))onText(msg);
       if(msg.type==="error"){clearTimeout(timeout);close(msg.message);}};
     ws.onclose=()=>{clearTimeout(timeout);close(stopping?"":"The caption stream disconnected.");};
@@ -37,9 +39,12 @@ export function browserSpeech(s,created,onText,onDone,now=()=>Date.now()/1000){
   const recognition=new Recognition();
   recognition.lang=navigator.language||"en-US";recognition.continuous=true;recognition.interimResults=true;
   const elapsed=()=>Math.max(0,now()-created);
-  let stopped=false,ended=false,timer,last=elapsed(),start=last,chain=Promise.resolve();
+  let stopped=false,ended=false,ready=false,timer,last=elapsed(),start=last,chain=Promise.resolve();
   let resolveClosed;const closed=new Promise(resolve=>{resolveClosed=resolve;});
-  const finish=message=>{if(ended)return;ended=true;stopped=true;clearTimeout(timer);resolveClosed();onDone(message);};
+  const finish=(message,reason)=>{if(ended)return;ended=true;stopped=true;clearTimeout(timer);resolveClosed();onDone(message,reason);};
+  recognition.onstart=()=>{
+    if(!stopped&&!ready){ready=true;onText({type:"ready",provider:"browser"});}
+  };
   recognition.onspeechstart=()=>{start=elapsed();};
   recognition.onresult=e=>{
     for(let i=e.resultIndex;i<e.results.length;i++){
@@ -49,7 +54,11 @@ export function browserSpeech(s,created,onText,onDone,now=()=>Date.now()/1000){
       chain=chain.then(async()=>{await roomApi(s,"events","POST",{kind:"caption",nonce,data:{text:text.slice(0,4000),start:begin,end,method:"Browser speech"}});onText({type:"final",text,nonce});}).catch(e=>{recognition.abort();finish(e.message);});
     }
   };
-  recognition.onerror=e=>{if(stopped)return;if(e.error==="no-speech")return;clearTimeout(timer);finish("Browser captions stopped ("+e.error+"). You can use timestamped notes or a server speech provider.");};
+  recognition.onerror=e=>{
+    if(stopped||e.error==="no-speech")return;
+    const message=e.error==="network" ? "The browser could not reach its speech recognition service." : "Browser captions stopped ("+e.error+").";
+    finish(message,e.error);
+  };
   recognition.onend=()=>{if(stopped){chain.finally(()=>finish(""));}else{timer=setTimeout(()=>{try{recognition.start();}catch(e){finish(e.message);}},450);}};
   recognition.start();
   return ()=>{stopped=true;clearTimeout(timer);try{recognition.stop();}catch{}timer=setTimeout(()=>chain.finally(()=>finish("")),2000);return closed;};

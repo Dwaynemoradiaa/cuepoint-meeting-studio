@@ -6,7 +6,8 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
 from websockets.asyncio.server import serve
@@ -19,7 +20,7 @@ class KidVoiceTests(unittest.IsolatedAsyncioTestCase):
         pcm = b"\x00\x00" * 1600
         sent = []
         async def model(socket):
-            self.assertEqual(socket.request.headers["x-goog-api-key"], "fixture")
+            self.assertEqual(parse_qs(urlsplit(socket.request.path).query), {"key": ["fixture+with/symbols="]})
             setup = json.loads(await socket.recv())["setup"]
             self.assertEqual(setup["model"], "models/gemini-3.5-transcribe-live")
             self.assertEqual(setup["generationConfig"]["responseModalities"], ["TEXT"])
@@ -56,7 +57,34 @@ class KidVoiceTests(unittest.IsolatedAsyncioTestCase):
             port = server.sockets[0].getsockname()[1]
             with (tempfile.TemporaryDirectory() as tmp, patch.object(database,"DATA",Path(tmp)),
                   patch.object(speech,"GEMINI_LIVE_URL",f"ws://127.0.0.1:{port}"),
-                  patch.dict(os.environ,{"STT_PROVIDER":"","GEMINI_API_KEY":"fixture","DEEPGRAM_API_KEY":"","CUEPOINT_HOST_CODE":"",
+                  patch.dict(os.environ,{"STT_PROVIDER":"","GEMINI_API_KEY":"fixture+with/symbols=","DEEPGRAM_API_KEY":"","CUEPOINT_HOST_CODE":"",
                                          "NO_PROXY":"127.0.0.1,localhost","no_proxy":"127.0.0.1,localhost"})):
                 await asyncio.wait_for(asyncio.to_thread(participant),15)
             self.assertEqual(sent,[pcm])
+
+    async def test_rejected_credentials_report_cause_and_fallback_requires_opt_in(self):
+        async def reject(socket):
+            await socket.recv()
+            await socket.close(1008, "API key not valid: confidential-fixture")
+
+        async def local(ws, ready, commit, notice):
+            await ready("local", notice)
+
+        async with serve(reject, "127.0.0.1", 0) as server:
+            url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            with (patch.object(speech, "GEMINI_LIVE_URL", url),
+                  patch.dict(os.environ, {"STT_PROVIDER":"gemini", "GEMINI_API_KEY":"not-a-real-key",
+                                          "NO_PROXY":"127.0.0.1", "no_proxy":"127.0.0.1"}),
+                  patch.object(speech.local_captions, "available", return_value=True),
+                  patch.object(speech.local_captions, "stream", side_effect=local) as stream):
+                ws = AsyncMock()
+                await speech.transcribe(ws, "room", "member", {"created":0})
+                error = ws.send_json.await_args.args[0]
+                self.assertEqual(error["type"], "error")
+                self.assertIn("rejected", error["message"])
+                self.assertNotIn("confidential", str(error))
+                stream.assert_not_awaited()
+                await speech.transcribe(ws, "room", "member", {"created":0}, "gemini-local")
+                ready = ws.send_json.await_args.args[0]
+                self.assertEqual(ready["provider"], "local")
+                self.assertIn("English captions", ready["notice"])

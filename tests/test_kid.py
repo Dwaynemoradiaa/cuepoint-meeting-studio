@@ -29,9 +29,17 @@ class KidTests(unittest.TestCase):
         self.root = "/api/rooms/" + self.host["id"] + "/"
         self.a, self.b = [self.client.post(self.root + "join", json={"name":name,"invite":self.host["invite"]}).json() for name in ("Priya","Maya")]
         self.requests = []
+        self.metadata = httpx.Response(200, json={"models":[]})
+        self.metadata_calls = 0
+        initial_check = patch.object(kid, "_key_check", (None, 0.0, ""))
+        initial_check.start()
+        self.addCleanup(initial_check.stop)
         factory = httpx.AsyncClient
 
         def upstream(request):
+            if request.method == "GET":
+                self.metadata_calls += 1
+                return self.metadata
             body = json.loads(request.content)
             self.requests.append(body)
             assert str(request.url) == kid.MODEL["geminiBase"] + "/chat/completions"
@@ -95,6 +103,17 @@ class KidTests(unittest.TestCase):
         with patch.dict(os.environ,{"GEMINI_API_KEY":"","LLM_API_KEY":"","OPENAI_API_KEY":""}):
             self.assertFalse(self.client.get("/api/status").json()["kid"])
             self.assertEqual(self.post(self.b,"kid",{"seq":seq}).status_code,503)
+
+    def test_invalid_key_never_enables_kid_or_exposes_provider_error_body(self):
+        self.assertEqual(self.metadata_calls, 1)
+        self.add(self.host, "kid_state", {"enabled":False}, "off")
+        self.metadata = httpx.Response(400, json={"error":{"message":"API_KEY_INVALID private-value"}})
+        with patch.dict(os.environ, {"GEMINI_API_KEY":"replacement"}):
+            res = self.add(self.host, "kid_state", {"enabled":True}, "on2")
+            self.assertEqual(res.status_code, 503)
+            self.assertIn("Google rejected", res.json()["detail"])
+            self.assertNotIn("private-value", res.text)
+            self.assertFalse(any(row["nonce"]=="on2" for row in self.events(self.host)))
 
     def test_reject_unowned_captions_and_closed_calls(self):
         self.assertEqual(self.add(self.a,"kid_question",{"refs":["q"],"turn":"other"},"bad",self.b["pid"]).status_code,422)

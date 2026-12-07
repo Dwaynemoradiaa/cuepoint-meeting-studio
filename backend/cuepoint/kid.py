@@ -1,5 +1,7 @@
 """A Kid answer is streamed on the recipient's request and never enters the room log."""
+import asyncio
 import json
+import logging
 import os
 import time
 import uuid
@@ -9,14 +11,16 @@ import httpx
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import database, rooms
+from . import database, gemini_errors, rooms
 from .copilot import rank
 
 MODEL = json.loads(Path(__file__).with_name("kid-model.json").read_text())
+_key_lock = asyncio.Lock()
+_key_check = (None, 0.0, "")
 
 
 def provider():
-    gemini = os.getenv("GEMINI_API_KEY")
+    gemini = os.getenv("GEMINI_API_KEY", "").strip()
     if gemini:
         return gemini, MODEL["geminiBase"], os.getenv("KID_MODEL") or MODEL["geminiModel"]
     return (
@@ -24,6 +28,33 @@ def provider():
         os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
         os.getenv("KID_MODEL") or os.getenv("LLM_MODEL") or "gpt-4o-mini",
     )
+
+
+async def check_gemini_key():
+    """Catch explicit credential rejections before enabling Kid. Listing models generates no answer."""
+    global _key_check
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not key:
+        return
+    async with _key_lock:
+        fingerprint, expires, problem = _key_check
+        if fingerprint != hash(key) or expires < time.monotonic():
+            problem, ttl = "", 30
+            try:
+                async with httpx.AsyncClient(timeout=4) as client:
+                    result = await client.get("https://generativelanguage.googleapis.com/v1beta/models",
+                                              params={"pageSize": 1}, headers={"x-goog-api-key": key})
+                if result.is_success:
+                    ttl = 300
+                elif gemini_errors.rejected_key(result.status_code, result.text):
+                    problem = gemini_errors.describe(result.status_code, result.text)
+                    logging.getLogger(__name__).warning("Kid connection: %s", problem)
+            except httpx.HTTPError:
+                # A temporary outage or restricted metadata endpoint can still permit generation.
+                pass
+            _key_check = (hash(key), time.monotonic() + ttl, problem)
+    if problem:
+        rooms.fail(503, problem)
 
 
 def source_passages(db, rid, question):
@@ -104,9 +135,18 @@ async def stream_answer(rid, token, request):
         await client.aclose()
         rooms.fail(502, stream_error(502))
     if upstream.is_error or "text/event-stream" not in upstream.headers.get("content-type", ""):
-        await upstream.aclose()
-        await client.aclose()
-        rooms.fail(429 if upstream.status_code == 429 else 502, stream_error(upstream.status_code))
+        message = stream_error(upstream.status_code)
+        try:
+            if base == MODEL["geminiBase"]:
+                detail = (await upstream.aread())[:8192].decode("utf-8", errors="replace")
+                message = gemini_errors.describe(upstream.status_code, detail)
+                logging.getLogger(__name__).warning("Gemini answers (HTTP %d): %s", upstream.status_code, message)
+        except httpx.HTTPError:
+            pass
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+        rooms.fail(429 if upstream.status_code == 429 else 502, message)
 
     async def chunks():
         try:

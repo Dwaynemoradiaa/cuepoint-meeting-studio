@@ -367,7 +367,8 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
     if (dead.current) return;
     if (data.type === "ready") {
       setCaptionPending(false);
-      setFlags({ captions:true });
+      if (!flagsRef.current.captions) setFlags({ captions:true });
+      if (data.notice) toast(data.notice);
       return;
     }
     kid.words(data);
@@ -393,23 +394,30 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
       return;
     }
     if (!media.current.audio) await media.current.toggle("audio");
-    const done = (err) => {
+    const done = (err, reason) => {
       speechStop.current = null;
       if (!dead.current) { kid.finishVoice(); setCaptionPending(false); }
       if (!dead.current) {
         setFlags({ captions: false });
         setPartial("");
-        if (err) setError(err);
+        if (reason === "network" && !closing.current && (status.localCaptions || status.transcription === "gemini")) {
+          setDialog("captionRecovery");
+        } else if (err) setError(err);
       }
     };
-    if (choice === "browser") {
-      speechStop.current = browserSpeech(s, room.created, onWords, done, meetingNow);
-      setFlags({ captions:true });
-    } else {
-      setCaptionPending(true);
-      speechStop.current = await speech(s, media.current.audio, onWords, done);
-    }
     setDialog("");
+    setCaptionPending(true);
+    try {
+      if (choice === "browser") {
+        speechStop.current = browserSpeech(s, room.created, onWords, done, meetingNow);
+      } else {
+        const provider = choice === "local" ? "local" : status.transcription === "gemini" && status.localCaptions ? "gemini-local" : undefined;
+        speechStop.current = await speech(s, media.current.audio, onWords, done, provider);
+      }
+    } catch (err) {
+      setCaptionPending(false);
+      throw err;
+    }
   }
   async function toggleRecording() {
     if (rec.current) {
@@ -855,24 +863,34 @@ export function LiveRoom({ session: s, status, onArchive, onLeave, onHome, onMod
           </label>
         </Modal>
       )}
-      {dialog === "captionConsent" && (
+      {(dialog === "captionConsent" || dialog === "captionRecovery") && (
         <Modal title="Start live captions" onClose={() => setDialog("")}>
+          {dialog === "captionRecovery" && <p role="alert">Your browser could not reach its speech service. Choose a caption option below to continue.</p>}
           <p>
-            {status.transcription === "gemini"
+            {status.localCaptions
+              ? "Cuepoint transcribes English on this server. Captions are shared in the meeting. When Kid is on, it sends the question to the answer model."
+              : status.transcription === "gemini"
               ? "Gemini Live can transcribe your microphone. Captions are shared in this room, and Kid sends a question to the model for the person answering."
               : voiceSupported()
               ? "Your browser’s speech service may receive microphone audio. Your captions are shared with this meeting. When Kid is on, a question can be sent to the AI model for the person answering."
               : "This browser has no speech recognition available. You can write timestamped notes here. For live speech, use a supported browser or a server with Deepgram or Faster-Whisper configured."}
           </p>
+          {status.localCaptions && status.transcription === "gemini" && <p>Gemini captions send your microphone audio to Google. If the connection fails, Cuepoint switches to English captions on this server.</p>}
+          {status.localCaptions && voiceSupported() && <p>Browser captions use your browser’s speech service.</p>}
           <div className="inline">
+            {status.localCaptions && (
+              <button className="primary" disabled={unavailable} onClick={() => act("caption", () => captions("local"))}>
+                Use Cuepoint captions
+              </button>
+            )}
             {status.transcription === "gemini" && (
-              <button className="primary" disabled={unavailable} onClick={() => act("caption", () => captions("server"))}>
+              <button className={status.localCaptions ? "secondary" : "primary"} disabled={unavailable} onClick={() => act("caption", () => captions("server"))}>
                 Use Gemini captions
               </button>
             )}
             {voiceSupported() && (
               <button
-                className={status.transcription === "gemini" ? "secondary" : "primary"}
+                className={status.localCaptions || status.transcription === "gemini" ? "secondary" : "primary"}
                 disabled={unavailable}
                 onClick={() => act("caption", () => captions("browser"))}
               >

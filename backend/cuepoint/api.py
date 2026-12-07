@@ -16,7 +16,7 @@ from fastapi import FastAPI, BackgroundTasks, HTTPException, Request, WebSocket,
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from . import database, kid, rooms
+from . import database, kid, local_captions, rooms
 from .copilot import answer
 from .speech import speech_provider, transcribe
 from .insights import analyze
@@ -50,7 +50,7 @@ async def body(request,limit=120000):
 
 @app.get("/api/status")
 def status():
-    return {"service":"FastAPI","kid":bool(kid.provider()[0]),"events":"websocket","transcription":speech_provider(),"copilot":"LLM + sources" if os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") else "Source search",
+    return {"service":"FastAPI","kid":bool(kid.provider()[0]),"events":"websocket","transcription":speech_provider(),"localCaptions":local_captions.available(),"copilot":"LLM + sources" if os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") else "Source search",
             "database":"PostgreSQL" if database.POSTGRES else "SQLite","media":"livekit" if all(os.getenv(k) for k in ("LIVEKIT_URL","LIVEKIT_API_KEY","LIVEKIT_API_SECRET")) else "mesh",
             "hostCode":bool(os.getenv("CUEPOINT_HOST_CODE")),"recordings":"S3" if os.getenv("S3_BUCKET") else "Local disk"}
 
@@ -66,7 +66,11 @@ def events(rid:str,request:Request,after:int=0,present:bool=False):return rooms.
 @app.post("/api/rooms/{rid}/events")
 async def action(rid:str,request:Request,background:BackgroundTasks):
     b=await body(request,99000)
-    result=await run_in_threadpool(rooms.append_event,rid,credentials(request),b)
+    token=credentials(request)
+    if b.get("kind") == "kid_state" and isinstance(b.get("data"), dict) and b["data"].get("enabled") is True:
+        await run_in_threadpool(auth,rid,token)
+        await kid.check_gemini_key()
+    result=await run_in_threadpool(rooms.append_event,rid,token,b)
     if os.getenv("REDIS_URL") and b.get("kind") in ("end","task","complete"):
         background.add_task(enqueue_after_call,rid)
     return result
@@ -118,7 +122,7 @@ async def socket(ws:WebSocket,rid:str):
         token=initial.get("token","");me,room=await run_in_threadpool(auth,rid,token)
         if initial.get("purpose")=="audio":
             if room["ended"]:rooms.fail(409,"Meeting has ended.")
-            await transcribe(ws,rid,token,room);return
+            await transcribe(ws,rid,token,room,initial.get("provider"));return
         cursor=max(0,int(initial.get("after",0)));ping=0.0
         while True:
             now=time.time();heartbeat=now-ping>9

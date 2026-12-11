@@ -13,7 +13,7 @@ For on-device server transcription, double-click **Start Cuepoint with local cap
 
 ## During a meeting
 
-The video stage opens first. Pick a tool on the control bar to reveal its side panel. On small screens more controls are available under **More**
+The video stage opens first. Pick a tool on the control bar to reveal its side panel. On small screens more controls are available under **More**.
 
 | Control | What you can do |
 | --- | --- |

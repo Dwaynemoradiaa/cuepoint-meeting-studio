@@ -1,6 +1,6 @@
 # Cuepoint
 
-Cuepoint is a meeting studio for making video calls, asking questions about the discussion, and finding the moment behind a decision. A cue point marks a place in a recording. Here it links a spoken claim or commitment to its timestamp and supporting document
+Cuepoint is a meeting studio for making video calls, asking questions about the discussion, and finding the moment behind a decision. A cue point marks a place in a recording. Here it links a spoken claim or commitment to its timestamp and supporting document.
 
 ## First five minutes on Windows
 
